@@ -11,3 +11,4 @@
 !/docs/*.md
 !/server/
 !/server/run.sh
+!/requirements-statistics.txt

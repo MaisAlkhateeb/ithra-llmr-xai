@@ -1,87 +1,102 @@
 # Relational AI use and loneliness across 50 countries
 
-**Beyond Aggregate Scores: Explainable Machine Learning and Latent User Profiles of Relational AI Use and Loneliness Across 50 Countries**
+**Do the six LLM-R ratings improve prediction of concurrent UCLA-3 loneliness beyond demographics and the total score?** Start by examining the statistical evidence. Then test whether machine learning adds predictive value beyond flexible regression.
 
-Can the six LLM-R responses predict concurrent UCLA-3 loneliness scores better than a single aggregate score? Do people show distinct patterns of relational AI use, and how do their adjusted loneliness scores differ?
+The 2026 Ithra survey analysis targets 32,787 eligible AI users before the UCLA check. This repository contains source code and synthetic tests only. All study records and results stay in private storage.
 
-This repository contains an independent analysis workflow for the 2026 Ithra survey. The target cohort is 32,787 eligible AI users before checking UCLA availability. All examples use synthetic data. No survey records, trained models or empirical results are distributed here.
+## 1. Review the earlier statistical evidence
 
-## Start with a synthetic run
-
-Use Python 3.12 in a fresh environment from the project root. On an Ubuntu server, run the following commands.
+The [original four-model study](https://github.com/MaisAlkhateeb/Ithra-LLM-Analysis/commit/855b56b4cf0d354be0c37f7e7bb77f785ee3a8bb) estimated how endorsement changes across UCLA-3 scores. This project reuses its seven numerical tables without rerunning that analysis. Start in the project root with Python 3.12.
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m unittest discover -s tests -v
-bash server/run.sh demo
+python -m pip install -r requirements-statistics.txt
+export ITHRA_UCLA_PRIOR="/absolute/private/path/to/Ithra_UCLA_32787.zip"
+bash server/run.sh evidence --prior "$ITHRA_UCLA_PRIOR"
 ```
 
-The demo generates 360 fictional respondents in six groups, runs both weighting schemes, evaluates all four models and produces a private ZIP with tables and figures. For a faster check, use `bash server/run.sh demo --models ols xgb --validation cv --weights weighted`. On Windows the corresponding entry point is `python -m llmr demo`. The optional XLSX round-trip test uses `openpyxl==3.1.5`.
+The evidence command also accepts a prior run directory or its `tables` folder. It requires no participant data. Open `01_endorsement/summary.md` in the resulting private run. This first step can be skipped if using the combined server command below.
 
-## What the comparisons measure
+- **M1U and M1W** average six item-specific estimates. **M2U and M2W** count at least four observed endorsements. Each definition uses both the broader agreement threshold and strong agreement alone.
+- Review the eight main adjusted probability changes with 95% intervals and Holm-adjusted p-values. Inspect the score correlations with and without R9, the item about feeling less alone, and check sensitivity to omitting each country.
+- A separate exploratory Holm correction covers the 28 saved tests of departure from linearity in endorsement log odds. These tests address **UCLA-3 as a predictor of endorsement**. They cannot determine whether ML predicts UCLA-3 better.
 
-| Experiment | Predictors | Question |
+## 2. Establish statistical baselines with UCLA-3 as the outcome
+
+The survey workflow stops after the statistical comparisons by default. Use the following command on the university server after setting up the environment above. Keep the workbook and outputs outside the checkout.
+
+```bash
+bash server/run.sh first
+```
+
+This finds the case workbook under `~/Mais/Ithra_Server/input` and looks for one previous UCLA ZIP under `~/Mais/Ithra_Server/ucla-32787`. Set `ITHRA_DATA` and `ITHRA_UCLA_PRIOR` to choose exact files. If no previous ZIP is found, the new regression stage can run separately. Multiple matches stop the launcher. A supplied archive must pass the table checks. The launcher saves a fresh run and a verified ZIP under `~/Mais/Ithra_Server/llmr-xai/statistics`. It never starts trees, explanations, clustering or the original endorsement fits.
+
+For a different machine, set `ITHRA_DATA` to the authorised coded XLSX or CSV. Run `bash server/run.sh audit` to check sample counts, followed by `bash server/run.sh run --prior "$ITHRA_UCLA_PRIOR"`. The default checks expect 32,787 eligible users in 50 countries before any UCLA exclusions. Including the original results requires matched counts by UCLA level, agreement threshold and item. The seven tables alone cannot verify respondent identity. See [data and scoring](docs/data.md).
+
+| Statistical question | Comparison | Why it matters |
 | --- | --- | --- |
-| E1 | Age, gender, education and country | How accurately can demographics predict UCLA-3? |
-| E2 | E1 plus the prorated LLM-R sum | How much does the aggregate score add? |
-| E3 | E1 plus the six separate ratings | Do item patterns improve on the aggregate? |
+| Does the total add information beyond demographics? | S1 versus S0 | Establish the incremental signal. |
+| Do individual responses improve on the score? | S2 versus S1 and S6 versus S3 | Test the equal-slope assumption behind the sum. |
+| Is the relationship curved after allowing for age? | S4 versus S3 | Test whether a restricted cubic spline captures it. |
+| Does it vary with age or gender? | S5 versus S4 | Assess prespecified interactions. |
+| Do item patterns add value to this flexible regression? | S7 versus S5 | Establish a demanding item-level comparator. |
 
-The outcome is a score from 3 to 9. All experiments use the same respondents and test folds. Compare **E3 against E2** within each algorithm to isolate the contribution of representing LLM-R at item level. Compare E2 and E3 against E1 to assess improvement over demographics. The country variable is omitted from all three experiments when predicting an entirely unseen country.
+Use the same participants, original survey weights or unit weights, and folds throughout. The full-sample tests use country-clustered inference and Holm correction over four hypotheses. Predictive validation uses five folds stratified by country and separately holds out each country. Country indicators are omitted for unseen countries. [Details of S0 through S7](docs/statistical_models.md)
 
-- Fit linear regression, Random Forest, XGBoost and CatBoost with fixed settings. Report MAE, RMSE, R² and paired performance differences.
-- Use held-out XGBoost predictions for TreeSHAP, pairwise interactions and accumulated local effects (ALE).
-- Fit adjusted linear associations separately from predictive validation. Discover user profiles using six categorical items, check agreement with K-means and estimate exploratory profile contrasts.
-- Run all stages with unit weights and with the original survey weights. Interpret predictions as concurrent associations. The survey cannot establish which experience came first.
+### What to review before choosing ML
 
-## Run with the authorised survey export
+Open `weighted/statistics/cv/` first, then inspect `weighted/statistics/loco/` and the corresponding `unweighted/` folders. Read the repeated full-sample tests once per weighting. Changes in test error are more relevant to the prediction decision than a statistical significance threshold.
 
-Keep the input and output outside the code directory. Set `ITHRA_DATA` to the coded XLSX or CSV on the authorised machine. Use the data audit first. It prints counts without training models or saving rows.
-
-```bash
-export ITHRA_DATA="/absolute/private/path/to/authorised-workbook.xlsx"
-bash server/run.sh audit
-bash server/run.sh run --validation cv --jobs 4
-```
-
-The default real-data check expects 32,787 eligible AI users in 50 countries before UCLA exclusions. Check the [data definitions](docs/data.md) if the counts differ. The CLI supports explicit expected counts for verified alternative exports. Cases missing a verifiable UCLA score are excluded and counted.
-
-For a separate cross-country run, these options avoid repeating the association, profile and ordinary cross-validation stages.
-
-```bash
-bash server/run.sh run --stages prediction --validation loco --jobs 4
-```
-
-Alternatively, one invocation of `bash server/run.sh run` runs everything. With 50 countries and five ordinary folds, the full benchmark fits 1,320 models. Use `python -m llmr --help` for stage, model, weighting and seed options.
-
-### Sensitivity checks
-
-```bash
-bash server/run.sh run --sensitivity complete --validation cv
-bash server/run.sh run --sensitivity omit-r9 --validation cv
-```
-
-The first uses six complete ratings. The second removes the item about feeling less alone from both the score and the item predictors while retaining the original eligibility rule. It skips six-item profiling. These runs test different assumptions and each gets a separate folder.
-
-## Results and reproducibility
-
-Each run creates a unique directory under `~/Ithra_XAI/` or the parent supplied to `--output`. Look for the final `COMPLETE` line with the ZIP path. The checksum is beside the archive. The manifest records the sample audit, analysis choices, software versions and source hashes. A completed run contains only aggregate output and its manifest. Keep all results private pending disclosure review.
-
-| Where to look | What to inspect |
+| Output | Interpretation |
 | --- | --- |
-| `manifest.json` | Source type, cohort flow, settings and completion status |
-| `weighted/cv/metrics.csv`, `performance.png` | Pooled held-out performance for each model and experiment |
-| `weighted/cv/gains.csv` | Incremental value and country bootstrap intervals. Positive always means better. |
-| `weighted/loco/folds.csv` | Performance separately for each held-out country |
+| `manifest.json` | Sample flow, source, stages, version, settings, checksums and completion status |
 | `weighted/associations.csv` | Adjusted UCLA-3 slopes and country-clustered intervals |
-| `weighted/cv/explanations/E3/` | Item contributions, pair interactions, ALE curves and numerical checks |
-| `weighted/profiles/` | Class selection, response patterns, diagnostics and adjusted contrasts |
+| `metrics.csv` and `folds.csv` | Pooled and fold-specific MAE, RMSE and R² |
+| `tests.csv` | Score curvature, equal item slopes and two interaction tests |
+| `gains.csv` | Paired changes with country bootstrap intervals. Positive means better. |
+| `country_sums.csv` | Aggregate statistics for later comparisons, without row-level predictions |
 
-The `unweighted/` folder mirrors the weighted analysis. Files depend on the stages requested. Never commit a survey export, private configuration, predictions or results. The Git allowlist deliberately excludes all data and output directories.
+Keep the run directory for future comparisons. A synthetic example can exercise the statistical stage without the workbook.
 
-### Methods and interpretation
+```bash
+bash server/run.sh demo --stages association statistics
+```
 
-[Data and scoring](docs/data.md) · [Prediction and inference](docs/methods.md) · [XGBoost explanations](docs/explain.md) · [User profiles](docs/profiles.md)
+For separate sensitivity runs on the survey, use `bash server/run.sh run --sensitivity complete` for complete ratings and `bash server/run.sh run --sensitivity omit-r9` for five-item scoring on the original eligible sample.
 
-This study models UCLA-3 as the outcome. The earlier [LLM-R agreement analysis](https://github.com/MaisAlkhateeb/Ithra-LLM-Analysis) used endorsement endpoints and a different model naming scheme. Keep the analyses and their outputs separate.
+## 3. Compare machine learning only when requested
+
+Pick a practically meaningful improvement in UCLA-3 points before comparing models. If simpler regressions give comparable results or ML gains fail to generalize, favor the simpler model. The study is cross-sectional and cannot establish causality or forecast future loneliness.
+
+| Predictor set | Inputs | Statistical comparisons |
+| --- | --- | --- |
+| E1 | Age, gender, education and country | S0 |
+| E2 | E1 plus the prorated LLM-R sum | S1 and S5 |
+| E3 | E1 plus six separate ratings | S2 and S7 |
+
+Use the **directory** printed by the statistical stage. A prediction run reuses aggregate errors and checks the ordered cohort, feature definitions, software, code, splits and baseline checksums. Use the same code revision and seed. Each requested weighting and validation method must be present in the reference.
+
+```bash
+python -m pip install -r requirements.txt
+export STATS_RUN="/absolute/private/path/to/survey-primary-XXXXXXXX"
+bash server/run.sh run --stages prediction --models rf xgb cat --reference "$STATS_RUN" --jobs 4
+```
+
+The comparison writes `vs_statistics.csv` in each prediction folder. It does not refit the statistical baselines. Positive MAE and RMSE gains are reductions in error. Positive R² gains are increases in explained variance. Country bootstrap intervals condition on the fitted predictions. Compare E3 against E2 separately within each learning algorithm. Inspect [TreeSHAP and accumulated local effects](docs/explain.md) only after checking held-out accuracy.
+
+## 4. Explore patterns of relational AI use separately
+
+```bash
+bash server/run.sh run --stages profiles
+```
+
+This stage fits latent classes to the six categorical items without using UCLA in class selection. It checks agreement with K-means and estimates exploratory adjusted UCLA contrasts accounting for classification error. [Profile methods](docs/profiles.md)
+
+## Reproducibility and privacy
+
+Use `python -m llmr --help` for the full CLI. On Windows use `python -m llmr` in place of `bash server/run.sh`. The university shortcut `first` is Bash only. For the synthetic test suite, install `requirements.txt`, optionally install `openpyxl==3.1.5` for the workbook round trip and run `python -m unittest discover -s tests -v`.
+
+Every run creates a new private directory. The generic CLI defaults to `~/Ithra_XAI/` or the location supplied with `--output`. Verify the final `COMPLETE` line and the adjacent SHA-256 checksum. Never commit private data or results. The Git allowlist excludes them by default.
+
+[Prediction methods and references](docs/methods.md) · [Data dictionary](docs/data.md) · [Statistical models](docs/statistical_models.md)
