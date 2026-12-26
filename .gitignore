@@ -1,0 +1,13 @@
+# Only vetted code, tests and documentation belong in this repository.
+*
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/llmr/
+!/llmr/*.py
+!/tests/
+!/tests/*.py
+!/docs/
+!/docs/*.md
+!/server/
+!/server/run.sh
