@@ -114,6 +114,7 @@ class ValidationTests(unittest.TestCase):
                         "weighted/associations.csv",
                         "weighted/cv/folds.csv",
                         "weighted/cv/metrics.csv",
+                        "weighted/cv/country_sums.csv",
                         "weighted/cv/gains.csv",
                         "weighted/cv/performance.png",
                     },
