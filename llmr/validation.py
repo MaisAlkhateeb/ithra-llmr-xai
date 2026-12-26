@@ -38,7 +38,11 @@ def design(df, experiment, scheme, items=ITEMS):
     elif experiment == "E3":
         # Preserve each person's prorated score. No UCLA or other people enter.
         ratings = df[items]
-        x[items] = ratings.T.fillna(ratings.mean(axis=1)).T
+        x[items] = np.where(
+            ratings.isna().to_numpy(),
+            ratings.mean(axis=1).to_numpy()[:, None],
+            ratings.to_numpy(float),
+        )
     elif experiment != "E1":
         raise ValueError("Unknown experiment")
     if x.isna().any().any():
@@ -120,6 +124,31 @@ def metrics(y, pred, w):
     }
 
 
+def country_sums(y, pred, w, groups):
+    """Sufficient statistics for paired model comparisons, with no individual predictions."""
+    y, pred, w = (np.asarray(a, dtype=float) for a in (y, pred, w))
+    aggregates = (
+        pd.DataFrame(
+            {
+                "country": np.asarray(groups, dtype=str),
+                "n": np.ones(len(y), dtype=int),
+                "mass": w,
+                "sy": w * y,
+                "sy2": w * y * y,
+                "sae": w * np.abs(y - pred),
+                "sse": w * (y - pred) ** 2,
+            }
+        )
+        .groupby("country", as_index=False, sort=True)
+        .sum()
+    )
+    if aggregates.n.min() < 5:
+        raise ValueError(
+            "Private country summaries require at least five observations per country"
+        )
+    return aggregates
+
+
 def compare(y, predictions, w, groups, seed, draws=1000):
     """Bootstrap paired country-level sufficient statistics for fixed predictions."""
     idx = pd.factorize(groups, sort=True)[0]
@@ -167,7 +196,7 @@ def benchmark(
     y = df["ucla"].to_numpy(float)
     w = df["weight"].to_numpy(float) if weighted else np.ones(len(df))
     groups = df["country"].to_numpy()
-    rows, scores, changes = [], [], []
+    rows, scores, changes, by_country = [], [], [], []
     for name in models:
         predictions = {}
         for experiment in EXPERIMENTS:
@@ -203,6 +232,9 @@ def benchmark(
                 raise RuntimeError("Missing or non-finite predictions")
             scores.append(dict(model=name, experiment=experiment, n=len(y), **metrics(y, pred, w)))
             predictions[experiment] = pred
+            by_country.append(
+                country_sums(y, pred, w, groups).assign(model=name, experiment=experiment)
+            )
             if explain_parts:
                 from .explain import save_explanations
 
@@ -211,4 +243,5 @@ def benchmark(
         # Save completed blocks even if a later estimator fails.
         for filename, records in [("metrics", scores), ("folds", rows), ("gains", changes)]:
             pd.DataFrame(records).to_csv(out / f"{filename}.csv", index=False)
+    pd.concat(by_country, ignore_index=True).to_csv(out / "country_sums.csv", index=False)
     return pd.DataFrame(scores)
